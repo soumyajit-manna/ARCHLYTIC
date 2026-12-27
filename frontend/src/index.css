@@ -305,10 +305,10 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .dashboard-sidebar--collapsed .sidebar-link { justify-content: center; padding: 0; }
 .dashboard-sidebar--collapsed .sidebar-link span { display: none; }
 .sidebar-group--bottom { margin-top: 12px; padding-top: 14px; border-top: 1px solid #24242b; }
-.sidebar-note { margin: auto 1px 16px; padding: 13px 12px; border: 1px solid #342a46; border-radius: 8px; background: #191520; }
-.sidebar-note__spark { display: block; margin-bottom: 9px; color: #b091fa; font-size: 1rem; }
+.sidebar-note { display: grid; grid-template-columns: 14px minmax(0, 1fr); column-gap: 8px; margin: auto 1px 12px; padding: 9px 10px; border: 1px solid #342a46; border-radius: 8px; background: #191520; }
+.sidebar-note__spark { grid-row: span 2; color: #b091fa; font-size: 1rem; }
 .sidebar-note strong { color: #dbd3ea; font-size: .72rem; font-weight: 550; }
-.sidebar-note p { margin: 6px 0 0; color: #89838f; font-size: .66rem; line-height: 1.5; }
+.sidebar-note p { margin: 3px 0 0; color: #89838f; font-size: .63rem; line-height: 1.35; }
 .sidebar-footer { display: flex; min-height: 62px; align-items: center; gap: 9px; margin-inline: -1px; padding: 0 7px; border-top: 1px solid #24242b; }
 .profile-avatar { display: grid; flex: 0 0 auto; width: 30px; height: 30px; place-items: center; border: 1px solid #39333e; border-radius: 50%; background: linear-gradient(140deg, #443351, #25232d); color: #d6c6ed; font-size: .64rem; font-weight: 650; }
 .dashboard-sidebar--collapsed .sidebar-workspace, .dashboard-sidebar--collapsed .sidebar-footer { justify-content: center; padding-inline: 0; }
