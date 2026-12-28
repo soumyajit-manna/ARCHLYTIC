@@ -5,23 +5,29 @@ import { analyzeContributors } from './contributorAnalysis.js';
 import { analyzeRepositoryHealth as buildHealthAnalysis } from './healthAnalysis.js';
 import { analyzeLanguages } from './languageAnalysis.js';
 import { generateRepositoryInsights } from './insightsGenerator.js';
+import { buildRepositoryHealthScore } from './healthScoreAssessment.js';
+import { buildCodebaseStatistics } from './locAnalysis.js';
 import { analyzeRepositoryStructure as buildStructureAnalysis } from './structureAnalysis.js';
-import { detectTechnologies } from './technologyDetection.js';
+import { detectTechnologyStack } from './technologyDetection.js';
 
 function buildAvailability(snapshot) {
   const failedSections = new Set(snapshot.errors.map((error) => error.section));
   const failedTechnologySources = Number(
     failedSections.has('languages'),
   ) + Number(failedSections.has('contents'));
+  const technologyEvidenceFailed = failedSections.has('technologyEvidence');
+  const technologyEvidencePartial =
+    Array.isArray(snapshot.technologyEvidence?.errors) &&
+    snapshot.technologyEvidence.errors.length > 0;
   return {
     health: 'available',
     languages: failedSections.has('languages') ? 'unavailable' : 'available',
     commits: failedSections.has('commits') ? 'unavailable' : 'available',
     contributors: failedSections.has('contributors') ? 'unavailable' : 'available',
     structure: failedSections.has('contents') ? 'unavailable' : 'available',
-    technologyStack: failedTechnologySources === 2
+    technologyStack: failedTechnologySources === 2 || (failedTechnologySources === 1 && technologyEvidenceFailed)
       ? 'unavailable'
-      : failedTechnologySources === 1
+      : failedTechnologySources === 1 || technologyEvidenceFailed || technologyEvidencePartial
         ? 'partial'
         : 'available',
   };
@@ -41,11 +47,20 @@ export function buildRepositoryAnalysis(snapshot, now = new Date()) {
   const structure = snapshot.contents === null
     ? null
     : buildStructureAnalysis(snapshot.contents);
-  const technologies = detectTechnologies({
+  const technologyDetection = detectTechnologyStack({
     languages: snapshot.languages || {},
     contents: snapshot.contents || [],
+    evidenceFiles: snapshot.technologyEvidence?.evidence || [],
   });
+  const technologies = technologyDetection.technologies;
   const availability = buildAvailability(snapshot);
+  const codebaseStatistics = snapshot.codebaseStatistics || buildCodebaseStatistics({
+    discoveredFiles: [],
+    fileResults: [],
+    discoveryAvailable: false,
+    treeComplete: false,
+    limitations: ['LOC collection was not requested for this analysis.'],
+  });
   const insights = generateRepositoryInsights({
     health,
     languages,
@@ -58,11 +73,16 @@ export function buildRepositoryAnalysis(snapshot, now = new Date()) {
   return {
     repository: snapshot.overview,
     health,
+    healthScore: buildRepositoryHealthScore(snapshot, now),
     languages,
     commits,
     contributors,
     structure,
     technologyStack: technologies,
+    codebaseStatistics,
+    technologyApplications: technologyDetection.applications,
+    technologyDiscovery: snapshot.technologyEvidence?.discovery || null,
+    technologyWarnings: snapshot.technologyEvidence?.warnings || [],
     insights,
     availability,
     unavailableSections: snapshot.errors.map(({ section, message, statusCode, retryAfterSeconds }) => ({
@@ -97,6 +117,15 @@ export async function analyzeRepository(owner, repository, now = new Date()) {
 export async function analyzeRepositoryHealth(owner, repository, now = new Date()) {
   const analysis = await loadAnalysis(owner, repository, [], now);
   return analysis.health;
+}
+
+export async function analyzeRepositoryHealthScore(owner, repository, now = new Date()) {
+  const snapshot = await getRepositorySnapshot(
+    owner,
+    repository,
+    ['commits', 'technologyEvidence'],
+  );
+  return buildRepositoryHealthScore(snapshot, now);
 }
 
 export async function analyzeRepositoryLanguages(owner, repository, now = new Date()) {

@@ -7,7 +7,11 @@ import { analyzeLanguages } from '../src/services/analysis/languageAnalysis.js';
 import { generateRepositoryInsights } from '../src/services/analysis/insightsGenerator.js';
 import { buildRepositoryAnalysis } from '../src/services/analysis/repositoryAnalysisService.js';
 import { analyzeRepositoryStructure } from '../src/services/analysis/structureAnalysis.js';
-import { detectTechnologies } from '../src/services/analysis/technologyDetection.js';
+import { analyzeLocFile, buildCodebaseStatistics } from '../src/services/analysis/locAnalysis.js';
+import {
+  detectTechnologies,
+  detectTechnologyStack,
+} from '../src/services/analysis/technologyDetection.js';
 
 const now = new Date('2026-06-01T00:00:00.000Z');
 
@@ -140,6 +144,82 @@ test('technology detection attaches evidence and avoids unsupported framework cl
   assert.ok(result.find((item) => item.name === 'Vite').evidence[0].value.includes('vite.config.js'));
 });
 
+test('technology stack detects nested manifests and preserves separate applications and versions', () => {
+  const result = detectTechnologyStack({
+    languages: { JavaScript: 100, Python: 50 },
+    evidenceFiles: [
+      {
+        path: 'frontend/package.json',
+        content: JSON.stringify({
+          dependencies: {
+            react: '^18.2.0',
+            next: '14.2.0',
+            '@reduxjs/toolkit': '2.2.0',
+          },
+          devDependencies: { vitest: '1.6.0' },
+        }),
+      },
+      {
+        path: 'backend/package.json',
+        content: JSON.stringify({
+          dependencies: {
+            express: '4.19.2',
+            mongoose: '8.4.1',
+          },
+        }),
+      },
+      {
+        path: 'services/api/requirements.txt',
+        content: 'Django==5.0.6\npsycopg2-binary==2.9.9\n',
+      },
+      {
+        path: 'services/api/pyproject.toml',
+        content: '[project]\nname = "api"\n',
+      },
+    ],
+  });
+
+  assert.ok(result.technologies.some((item) => item.name === 'React'));
+  assert.ok(result.technologies.some((item) => item.name === 'Next.js'));
+  assert.ok(result.technologies.some((item) => item.name === 'Express.js'));
+  assert.ok(result.technologies.some((item) => item.name === 'Django'));
+  assert.equal(result.applications.length, 3);
+  assert.ok(result.applications.some((item) => item.path === '/frontend'));
+  assert.ok(result.applications.some((item) => item.path === '/backend'));
+  assert.ok(result.applications.some((item) => item.path === '/services/api'));
+
+  const react = result.technologies.find((item) => item.name === 'React');
+  assert.equal(react.version, '18.2.0');
+  assert.equal(react.evidence[0].applicationPath, '/frontend');
+});
+
+test('technology stack deduplicates evidence and handles malformed, unsupported, and excluded files', () => {
+  const result = detectTechnologyStack({
+    evidenceFiles: [
+      { path: 'package.json', content: '{not valid json' },
+      { path: 'frontend/package.json', content: JSON.stringify({
+        dependencies: { react: '18.3.1', vite: '5.4.0' },
+      }) },
+      { path: 'admin/package.json', content: JSON.stringify({
+        dependencies: { react: '19.0.0', vite: '6.0.0' },
+      }) },
+      { path: 'node_modules/pkg/package.json', content: JSON.stringify({
+        dependencies: { express: '99.0.0' },
+      }) },
+      { path: 'docs/unknown.txt', content: 'React Django Docker' },
+      { path: '.github/workflows/build.yml', content: 'name: build\njobs:\n  test:\n' },
+    ],
+  });
+
+  const react = result.technologies.find((item) => item.name === 'React');
+  assert.ok(react);
+  assert.deepEqual(react.versions, ['18.3.1', '19.0.0']);
+  assert.equal(react.version, null);
+  assert.ok(!result.technologies.some((item) => item.name === 'Express.js'));
+  assert.ok(!result.applications.some((item) => item.path === '/docs'));
+  assert.ok(result.technologies.some((item) => item.name === 'GitHub Actions'));
+});
+
 test('insights include evidence and do not contradict activity observations', () => {
   const health = analyzeRepositoryHealth(repository(), now);
   const language = analyzeLanguages({ JavaScript: 90, Python: 10 });
@@ -160,6 +240,52 @@ test('insights include evidence and do not contradict activity observations', ()
     insights.some((item) => item.title === 'No recent pushes'),
     false,
   );
+});
+
+test('complete analysis exposes manifest evidence applications without replacing language analysis', () => {
+  const snapshot = {
+    overview: repository(),
+    languages: { JavaScript: 300, Python: 100 },
+    contributors: [],
+    commits: [],
+    contents: [
+      { name: 'frontend', type: 'dir' },
+      { name: 'backend', type: 'dir' },
+    ],
+    technologyEvidence: {
+      evidence: [
+        {
+          path: 'frontend/package.json',
+          content: JSON.stringify({ dependencies: { react: '18.3.1', vite: '5.4.0' } }),
+        },
+        {
+          path: 'backend/package.json',
+          content: JSON.stringify({ dependencies: { express: '4.19.2' } }),
+        },
+      ],
+      warnings: [],
+      discovery: { recursiveTreeUsed: true, recursiveTreeTruncated: false },
+    },
+    codebaseStatistics: buildCodebaseStatistics({
+      discoveredFiles: [{ path: 'frontend/src/main.js', type: 'file', size: 16 }],
+      fileResults: [analyzeLocFile('frontend/src/main.js', 'const value = 1;')],
+      discoveryAvailable: true,
+      treeComplete: true,
+    }),
+    errors: [],
+  };
+  const result = buildRepositoryAnalysis(snapshot, now);
+
+  assert.equal(result.languages.distribution[0].name, 'JavaScript');
+  assert.ok(result.technologyStack.some((item) => item.name === 'React'));
+  assert.ok(result.technologyStack.some((item) => item.name === 'Express.js'));
+  assert.deepEqual(
+    result.technologyApplications.map((item) => item.path),
+    ['/backend', '/frontend'],
+  );
+  assert.equal(result.codebaseStatistics.totals.totalLines, 1);
+  assert.equal(result.codebaseStatistics.coveragePercent, 100);
+  assert.equal(result.availability.technologyStack, 'available');
 });
 
 test('complete analysis preserves available sections when other data failed', () => {
@@ -183,4 +309,6 @@ test('complete analysis preserves available sections when other data failed', ()
   assert.equal(result.availability.commits, 'available');
   assert.equal(result.availability.technologyStack, 'unavailable');
   assert.deepEqual(result.unavailableSections.map((item) => item.section), ['languages', 'contents']);
+  assert.equal(result.codebaseStatistics.status, 'unavailable');
+  assert.ok(!result.unavailableSections.some((item) => item.section === 'codebaseStatistics'));
 });

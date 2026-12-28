@@ -1,6 +1,11 @@
 import axios from 'axios';
 import HttpError from '../utils/HttpError.js';
 import { normalizeGitTreeResponse } from './analysis/architectureTree.js';
+import {
+  buildCodebaseStatistics,
+  collectCodebaseStatistics,
+  LOC_LIMITS,
+} from './analysis/locAnalysis.js';
 import { decodeGitHubTextFile } from './ai/sourceFile.js';
 
 const GITHUB_API_BASE_URL = 'https://api.github.com';
@@ -20,8 +25,74 @@ const EXCLUDED_DEPENDENCY_DIRECTORIES = new Set([
   'dist',
   'build',
   'coverage',
+  '.next',
+  'out',
+  'vendor',
+  'target',
+  '.venv',
 ]);
+const TECHNOLOGY_EVIDENCE_FILE_NAMES = new Set([
+  'readme',
+  'readme.md',
+  'readme.rst',
+  'license',
+  'license.md',
+  'licence',
+  'licence.md',
+  'copying',
+  'contributing.md',
+  'changelog',
+  'changelog.md',
+  'changes.md',
+  'security.md',
+  '.gitignore',
+  '.eslintrc',
+  '.eslintrc.json',
+  '.prettierrc',
+  '.editorconfig',
+  'ruff.toml',
+  'mypy.ini',
+  '.flake8',
+  '.pylintrc',
+  'package.json',
+  'package-lock.json',
+  'yarn.lock',
+  'pnpm-lock.yaml',
+  'pipfile',
+  'pipfile.lock',
+  'requirements.lock',
+  'poetry.lock',
+  'pdm.lock',
+  'uv.lock',
+  'requirements.txt',
+  'pyproject.toml',
+  'gemfile.lock',
+  'pom.xml',
+  'build.gradle',
+  'build.gradle.kts',
+  'gradle.lockfile',
+  'composer.json',
+  'composer.lock',
+  'gemfile',
+  'dockerfile',
+  'docker-compose.yml',
+  'docker-compose.yaml',
+  'compose.yml',
+  'compose.yaml',
+  'cargo.toml',
+  'cargo.lock',
+  'go.mod',
+  'go.sum',
+  'vercel.json',
+  'netlify.toml',
+  'render.yaml',
+]);
+const MAX_TECHNOLOGY_EVIDENCE_FILES = 200;
+const MAX_TECHNOLOGY_EVIDENCE_CONCURRENCY = 6;
 const MAX_DEPENDENCY_FILE_BYTES = 20 * 1024 * 1024;
+const TEST_FILE_PATTERN = /(?:^|\/)(?:test|tests|spec|specs)\/.+|(?:^|\/)[^/]+\.(?:test|spec)\.[^/]+$/i;
+const SENSITIVE_FILE_PATTERN = /(?:^|\/)(?:\.env(?:\.[^/]+)?|id_rsa|id_ed25519|credentials(?:\.[^/]+)?|secrets(?:\.[^/]+)?|[^/]+\.(?:pem|p12|pfx|key))$/i;
+const AUTOMATED_MAINTENANCE_PATTERN = /(?:^|\/)(?:\.github\/dependabot\.ya?ml|renovate\.json(?:c)?|\.renovaterc(?:\.[^/]+)?|dependabot\.ya?ml)$/i;
 const githubClient = axios.create({
   baseURL: GITHUB_API_BASE_URL,
   timeout: REQUEST_TIMEOUT_MS,
@@ -317,6 +388,8 @@ const sectionFetchers = {
   contributors: fetchRepositoryContributors,
   commits: fetchRepositoryCommits,
   contents: fetchRepositoryContents,
+  technologyEvidence: fetchTechnologyEvidence,
+  codebaseStatistics: fetchCodebaseStatistics,
 };
 
 export async function getRepositoryOverview(owner, repository) {
@@ -341,6 +414,46 @@ export async function getRepositoryCommits(owner, repository) {
 export async function getRepositoryContents(owner, repository) {
   await getPublicRepository(owner, repository);
   return fetchRepositoryContents(owner, repository);
+}
+
+async function fetchTechnologyEvidence(owner, repository, context) {
+  const result = await getRepositoryTechnologyEvidence(owner, repository, context);
+  return {
+    evidence: result.evidence,
+    warnings: result.warnings,
+    discovery: result.discovery,
+    errors: result.errors,
+  };
+}
+
+async function fetchCodebaseStatistics(owner, repository, context) {
+  try {
+    const tree = await context.loadTree(owner, repository);
+    return await collectCodebaseStatistics({
+      discoveredFiles: tree.entries,
+      treeComplete: tree.truncated === false,
+      loadFile: async (path, { signal } = {}) => {
+        const file = await context.loadFile(path, { signal });
+        if (file.size > LOC_LIMITS.maxFileBytes) {
+          throw new HttpError(413, 'Source file exceeds the LOC file-size limit.');
+        }
+        return decodeDependencyFile(path, file).content;
+      },
+    });
+  } catch (error) {
+    console.error(`[github] LOC collection failed: ${error.name || 'Error'}`);
+    return buildCodebaseStatistics({
+      discoveredFiles: [],
+      fileResults: [],
+      discoveryAvailable: false,
+      treeComplete: false,
+      limitations: [
+        error instanceof HttpError
+          ? `LOC collection unavailable: ${error.message}`
+          : 'LOC collection could not complete because repository file discovery failed.',
+      ],
+    });
+  }
 }
 
 export async function getRepositoryFile(owner, repository, path) {
@@ -396,6 +509,180 @@ function decodeDependencyFile(path, file) {
       file.html_url.startsWith('https://github.com/')
       ? file.html_url
       : null,
+  };
+}
+
+export async function getRepositoryTechnologyEvidence(
+  owner,
+  repository,
+  {
+    loadRepository = getPublicRepository,
+    loadTree = getRepositoryTree,
+    loadContents,
+    loadFile,
+  } = {}) {
+  await loadRepository(owner, repository);
+  const tree = await loadTree(owner, repository);
+  const evidence = [];
+  const errors = [];
+  const warnings = [];
+  const files = new Set();
+
+  function isExcludedPath(path) {
+    return path.replace(/\\/g, '/').split('/').some((segment) =>
+      EXCLUDED_DEPENDENCY_DIRECTORIES.has(segment.toLowerCase()));
+  }
+
+  function isEvidencePath(path) {
+    if (!path || isExcludedPath(path)) return false;
+    const normalized = path.replace(/\\/g, '/');
+    const fileName = normalized.split('/').pop().toLowerCase();
+    if (
+      TECHNOLOGY_EVIDENCE_FILE_NAMES.has(fileName) ||
+      /^(?:readme|license|licence|copying|contributing|changelog|changes|history|security)(?:\.[^/]+)?$/.test(fileName)
+    ) return true;
+    if (
+      /^(?:api|openapi|swagger)(?:\.[^/]+)?$/.test(fileName) ||
+      /^docs\/api(?:\/|$)/i.test(normalized)
+    ) return true;
+    if (/^\.github\/workflows\/[^/]+\.(ya?ml)$/.test(normalized)) return true;
+    if (/^(?:eslint|prettier|biome|tsconfig|jest|vitest|playwright|pytest|tox|phpunit|vite|next|cypress|tailwind)/.test(fileName)) {
+      return /\.(?:js|mjs|cjs|ts|mts|cts|json|ya?ml|toml|ini|xml)$/.test(fileName);
+    }
+    return /^vite|^next|^jest|^vitest|^playwright|^cypress|^tailwind/.test(fileName) &&
+      /\.(?:js|mjs|cjs|ts|mts|cts|json)$/.test(fileName);
+  }
+
+  async function fetchEvidenceFile(path) {
+    if (files.size >= MAX_TECHNOLOGY_EVIDENCE_FILES) return;
+    try {
+      const data = loadFile
+        ? await loadFile(path)
+        : requireObject(
+            await get(
+              `${repositoryPath(owner, repository)}/contents/${path.split('/').map(encodeURIComponent).join('/')}`,
+              undefined,
+              { notFoundMessage: 'Technology evidence file not found.' },
+            ),
+          );
+      const decoded = decodeDependencyFile(path, data);
+      evidence.push({ path, content: decoded.content });
+      files.add(path);
+    } catch (error) {
+      if (error instanceof HttpError && error.statusCode === 404) return;
+      errors.push({
+        path,
+        statusCode: error instanceof HttpError ? error.statusCode : 502,
+        message: error instanceof HttpError
+          ? error.message
+          : 'The technology evidence file could not be loaded.',
+      });
+    }
+  }
+
+  const paths = tree.entries
+    .filter((entry) => entry.type === 'file' && isEvidencePath(entry.path))
+    .map((entry) => entry.path)
+    .sort((left, right) => {
+      const priority = (path) => {
+        const fileName = path.slice(path.lastIndexOf('/') + 1).toLowerCase();
+        if (path === fileName && /^readme\./.test(fileName)) return 0;
+        if (/^\.github\/workflows\//i.test(path)) return 1;
+        if (['security.md', 'license', 'license.md', 'licence', 'licence.md'].includes(fileName)) return 2;
+        if (['package.json', 'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml'].includes(fileName)) return 3;
+        return 4;
+      };
+      return priority(left) - priority(right) || left.localeCompare(right);
+    })
+    .slice(0, MAX_TECHNOLOGY_EVIDENCE_FILES);
+  const treeFilePaths = tree.entries
+    .filter((entry) => entry.type === 'file' && !isExcludedPath(entry.path))
+    .map((entry) => entry.path);
+  const workflowPaths = treeFilePaths.filter((path) =>
+    /^\.github\/workflows\/[^/]+\.(ya?ml)$/i.test(path));
+  const healthEvidencePaths = treeFilePaths.filter((path) => isEvidencePath(path));
+  const testPaths = treeFilePaths.filter((path) => TEST_FILE_PATTERN.test(path));
+  const sensitiveFilePaths = treeFilePaths.filter((path) =>
+    SENSITIVE_FILE_PATTERN.test(path) &&
+    !/(?:^|\.)(?:example|sample|template)$/i.test(path));
+  const automatedMaintenancePaths = treeFilePaths.filter((path) =>
+    AUTOMATED_MAINTENANCE_PATTERN.test(path));
+
+  let nextPathIndex = 0;
+  await Promise.all(Array.from(
+    { length: Math.min(MAX_TECHNOLOGY_EVIDENCE_CONCURRENCY, paths.length) },
+    async () => {
+      while (nextPathIndex < paths.length) {
+        const path = paths[nextPathIndex];
+        nextPathIndex += 1;
+        await fetchEvidenceFile(path);
+      }
+    },
+  ));
+
+  if (tree.truncated) {
+    warnings.push({
+      code: 'TREE_TRUNCATED',
+      message: 'GitHub recursive tree was truncated; nested technology evidence may be incomplete.',
+    });
+    const traversedPaths = new Set();
+    async function traverseDirectory(path = '') {
+      if (traversedPaths.has(path) || evidence.length >= MAX_TECHNOLOGY_EVIDENCE_FILES) return;
+      traversedPaths.add(path);
+      const directoryEntries = loadContents
+        ? await loadContents(path)
+        : await get(
+            `${repositoryPath(owner, repository)}/contents${path ? `/${path.split('/').map(encodeURIComponent).join('/')}` : ''}`,
+          );
+      if (!Array.isArray(directoryEntries)) return;
+      for (const entry of directoryEntries) {
+        if (
+          entry?.type === 'dir' &&
+          typeof entry.path === 'string' &&
+          !isExcludedPath(entry.path)
+        ) {
+          await traverseDirectory(entry.path);
+          continue;
+        }
+        if (
+          entry?.type === 'file' &&
+          typeof entry.path === 'string' &&
+          isEvidencePath(entry.path) &&
+          !files.has(entry.path)
+        ) {
+          await fetchEvidenceFile(entry.path);
+        }
+      }
+    }
+    try {
+      await traverseDirectory();
+    } catch (error) {
+      warnings.push({
+        code: 'TRUNCATED_TREE_FALLBACK_FAILED',
+        message: error instanceof HttpError
+          ? error.message
+          : 'Recursive contents fallback could not complete.',
+      });
+    }
+  }
+
+  return {
+    evidence,
+    errors,
+    warnings,
+    healthSignals: {
+      treeTruncated: tree.truncated,
+      evidencePaths: healthEvidencePaths,
+      testPaths: testPaths.slice(0, 5),
+      workflowPaths,
+      sensitiveFilePaths: sensitiveFilePaths.slice(0, 20),
+      automatedMaintenancePaths,
+    },
+    discovery: {
+      recursiveTreeUsed: true,
+      recursiveTreeTruncated: tree.truncated,
+      evidencePaths: paths,
+    },
   };
 }
 
@@ -530,8 +817,8 @@ export async function getRepositoryDependencyFiles(
   };
 }
 
-export async function getRepositoryTree(owner, repository) {
-  const rawRepository = await getPublicRepository(owner, repository);
+export async function getRepositoryTree(owner, repository, { repositoryData } = {}) {
+  const rawRepository = repositoryData || await getPublicRepository(owner, repository);
   const overview = mapRepositoryOverview(rawRepository);
   if (!overview.defaultBranch) {
     return normalizeGitTreeResponse({ tree: [] }, { repository: overview });
@@ -571,12 +858,52 @@ export async function getRepositorySnapshot(
   requestedSections = Object.keys(sectionFetchers),
 ) {
   const rawRepository = await getPublicRepository(owner, repository);
+  let treePromise;
+  const filePromises = new Map();
+  const context = {
+    loadRepository: async () => rawRepository,
+    loadTree: () => {
+      if (!treePromise) {
+        treePromise = getRepositoryTree(owner, repository, {
+          repositoryData: rawRepository,
+        });
+      }
+      return treePromise;
+    },
+    loadFile: (path) => {
+      if (!filePromises.has(path)) {
+        const promise = (async () => {
+          const tree = await context.loadTree();
+          const encodedPath = path.split('/').map(encodeURIComponent).join('/');
+          return requireObject(await get(
+            `${repositoryPath(owner, repository)}/contents/${encodedPath}`,
+            { ref: tree.commitSha },
+            { notFoundMessage: 'Repository source file not found.' },
+          ));
+        })();
+        filePromises.set(path, promise);
+      }
+      return filePromises.get(path);
+    },
+    loadContents: async (path) => {
+      const tree = await context.loadTree();
+      const encodedPath = path
+        ? `/${path.split('/').map(encodeURIComponent).join('/')}`
+        : '';
+      return requireArray(await get(
+        `${repositoryPath(owner, repository)}/contents${encodedPath}`,
+        { ref: tree.commitSha },
+      ));
+    },
+  };
   const snapshot = {
     overview: mapRepositoryOverview(rawRepository),
     languages: null,
     contributors: null,
     commits: null,
     contents: null,
+    technologyEvidence: null,
+    codebaseStatistics: null,
     errors: [],
   };
   const sections = [...new Set(requestedSections)]
@@ -585,7 +912,10 @@ export async function getRepositorySnapshot(
   const results = await Promise.all(
     sections.map(async (section) => {
       try {
-        return { section, data: await sectionFetchers[section](owner, repository) };
+        return {
+          section,
+          data: await sectionFetchers[section](owner, repository, context),
+        };
       } catch (error) {
         if (!(error instanceof HttpError)) {
           console.error(`[github] Unexpected ${section} response failure: ${error.name || 'Error'}`);

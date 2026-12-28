@@ -16,11 +16,19 @@ const notificationSchema = new mongoose.Schema(
     message: { type: String, required: true, maxlength: 500 },
     href: { type: String, maxlength: 500, default: null },
     read: { type: Boolean, default: false },
+    idempotencyKey: { type: String, select: false },
   },
   { timestamps: true },
 );
 
 notificationSchema.index({ userId: 1, createdAt: -1 });
+notificationSchema.index(
+  { userId: 1, idempotencyKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { idempotencyKey: { $type: 'string' } },
+  },
+);
 notificationSchema.index(
   { createdAt: 1 },
   { expireAfterSeconds: 60 * 60 * 24 * 30 },

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, CircleAlert, History as HistoryIcon } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Boxes, CircleAlert, History as HistoryIcon } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import Button from '../components/common/Button.jsx';
 import Card from '../components/common/Card.jsx';
@@ -74,6 +74,20 @@ export default function AnalysisHistoryDetails() {
           <ArrowLeft size={15} aria-hidden="true" /> Back to analysis history
         </Link>
         <div className="analysis-history-details__actions">
+          {history.status === 'completed' && history.analysis && (
+            <Link
+              className="button button--secondary button--small"
+              state={{
+                analysis: history.analysis,
+                analysisFetchedAt: history.analyzedAt,
+                historical: true,
+                returnPath: `/dashboard/history/${encodeURIComponent(id)}`,
+              }}
+              to={`${repositoryPath}/technology`}
+            >
+              <Boxes size={15} aria-hidden="true" /> Technology stack
+            </Link>
+          )}
           <AnalysisReportExport
             analysis={history.analysis}
             analyzedAt={history.analyzedAt}

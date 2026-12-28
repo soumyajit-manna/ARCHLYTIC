@@ -140,6 +140,20 @@ test('production API allows the configured origin and rejects others on unsafe r
     assert.equal(logout.headers.get('access-control-allow-credentials'), 'true');
     assert.match(logout.headers.get('set-cookie'), /HttpOnly; Secure; SameSite=None/i);
 
+    const preflight = await fetch(`${baseUrl}/api/auth/logout`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://app.example.com',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'content-type,idempotency-key',
+      },
+    });
+    assert.equal(preflight.status, 204);
+    assert.match(
+      preflight.headers.get('access-control-allow-headers') || '',
+      /idempotency-key/i,
+    );
+
     const analysis = await fetch(`${baseUrl}/api/analysis/octocat/Hello-World`);
     assert.equal(analysis.status, 401);
 

@@ -12,7 +12,10 @@ import DependencyDetails from '../components/dependencies/DependencyDetails.jsx'
 import DependencyGraph from '../components/dependencies/DependencyGraph.jsx';
 import DependencySummary from '../components/dependencies/DependencySummary.jsx';
 import DependencyTable from '../components/dependencies/DependencyTable.jsx';
-import { getRepositoryDependencies } from '../services/dependencies.js';
+import {
+  getCachedRepositoryDependencies,
+  getRepositoryDependencies,
+} from '../services/dependencies.js';
 
 function getErrorMessage(error) {
   return error.response?.data?.message ||
@@ -34,32 +37,45 @@ function DependencySkeleton() {
 
 export default function DependencyAnalysis() {
   const { owner, repo } = useParams();
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const cachedDependencies = getCachedRepositoryDependencies(owner, repo);
+  const [data, setData] = useState(cachedDependencies);
+  const [loading, setLoading] = useState(!cachedDependencies);
   const [error, setError] = useState('');
   const [selectedPackageId, setSelectedPackageId] = useState(null);
   const [selectedApplication, setSelectedApplication] = useState('all');
 
   useEffect(() => {
-    const controller = new AbortController();
+    const cached = getCachedRepositoryDependencies(owner, repo);
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+      setError('');
+      setSelectedPackageId(null);
+      setSelectedApplication('all');
+      return undefined;
+    }
+
+    let active = true;
     setLoading(true);
     setError('');
     setData(null);
     setSelectedPackageId(null);
     setSelectedApplication('all');
-    getRepositoryDependencies(owner, repo, { signal: controller.signal })
+    getRepositoryDependencies(owner, repo)
       .then((result) => {
-        if (!controller.signal.aborted) setData(result);
+        if (active) setData(result);
       })
       .catch((requestError) => {
-        if (!controller.signal.aborted) {
+        if (active) {
           setError(getErrorMessage(requestError));
         }
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (active) setLoading(false);
       });
-    return () => controller.abort();
+    return () => {
+      active = false;
+    };
   }, [owner, repo]);
 
   const applications = data?.applications || [];

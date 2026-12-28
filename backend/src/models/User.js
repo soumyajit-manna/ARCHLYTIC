@@ -46,6 +46,11 @@ const userSchema = new mongoose.Schema(
       default: 0,
       min: 0,
     },
+    registrationRequestId: {
+      type: String,
+      maxlength: 100,
+      select: false,
+    },
   },
   {
     timestamps: true,
@@ -56,6 +61,14 @@ const userSchema = new mongoose.Schema(
         return result;
       },
     },
+  },
+);
+
+userSchema.index(
+  { registrationRequestId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { registrationRequestId: { $type: 'string' } },
   },
 );
 

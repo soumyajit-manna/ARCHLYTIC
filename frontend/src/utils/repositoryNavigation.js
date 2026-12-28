@@ -10,7 +10,7 @@ export function getRepositoryOverviewPath(repository) {
 
 export function getRepositoryContextFromPathname(pathname) {
   const match = pathname.match(
-    /^\/dashboard\/repositories\/([^/]+)\/([^/]+)(?:\/(?:architecture|ai-assistant))?\/?$/,
+    /^\/dashboard\/repositories\/([^/]+)\/([^/]+)(?:\/(?:architecture|dependencies|ai-assistant|technology|health-score))?\/?$/,
   );
   if (!match) {
     return null;

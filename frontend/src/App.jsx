@@ -14,10 +14,12 @@ import SignIn from './pages/SignIn.jsx';
 import SignUp from './pages/SignUp.jsx';
 import RepositoryOverview from './pages/RepositoryOverview.jsx';
 import RepositoryArchitecture from './pages/RepositoryArchitecture.jsx';
+import RepositoryTechnologyStack from './pages/RepositoryTechnologyStack.jsx';
 import RepositoryComparison from './pages/RepositoryComparison.jsx';
 import AnalysisHistory from './pages/AnalysisHistory.jsx';
 import AnalysisHistoryDetails from './pages/AnalysisHistoryDetails.jsx';
 import DependencyAnalysis from './pages/DependencyAnalysis.jsx';
+import RepositoryHealthScore from './pages/RepositoryHealthScore.jsx';
 import { ProtectedRoutes, PublicOnlyRoutes } from './components/auth/AuthRoutes.jsx';
 
 const RepositoryAssistant = lazy(() => import('./pages/RepositoryAssistant.jsx'));
@@ -46,6 +48,8 @@ export default function App() {
             <Route path="repositories" element={<RepositoryList />} />
             <Route path="repositories/:owner/:repo" element={<RepositoryOverview />} />
             <Route path="repositories/:owner/:repo/architecture" element={<RepositoryArchitecture />} />
+            <Route path="repositories/:owner/:repo/technology" element={<RepositoryTechnologyStack />} />
+            <Route path="repositories/:owner/:repo/health-score" element={<RepositoryHealthScore />} />
             <Route path="repositories/:owner/:repo/dependencies" element={<DependencyAnalysis />} />
             <Route
               path="repositories/:owner/:repo/ai-assistant"

@@ -2,7 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, CircleAlert, Maximize2, Minimize2, Network } from 'lucide-react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import ArchitectureMap from '../components/dashboard/visualizations/ArchitectureMap.jsx';
-import { getRepositoryAnalysis, getRepositoryArchitecture } from '../services/analysis.js';
+import {
+  getCachedRepositoryAnalysis,
+  getCachedRepositoryArchitecture,
+  getRepositoryAnalysis,
+  getRepositoryArchitecture,
+} from '../services/analysis.js';
+import { isRepositoryDataFresh } from '../services/repositoryDataCache.js';
 
 function getErrorMessage(error) {
   const message = error.response?.data?.message ||
@@ -16,15 +22,20 @@ function getErrorMessage(error) {
 export default function RepositoryArchitecture() {
   const { owner, repo } = useParams();
   const location = useLocation();
-  const analysisFromNavigation = location.state?.analysis || null;
+  const cachedAnalysis = getCachedRepositoryAnalysis(owner, repo);
+  const cachedArchitecture = getCachedRepositoryArchitecture(owner, repo);
   const fetchedAtFromNavigation = location.state?.analysisFetchedAt || null;
-  const [analysis, setAnalysis] = useState(analysisFromNavigation);
-  const [analysisFetchedAt, setAnalysisFetchedAt] = useState(fetchedAtFromNavigation);
+  const analysisFromNavigation = location.state?.analysis &&
+    (location.state?.historical || isRepositoryDataFresh(fetchedAtFromNavigation))
+    ? location.state.analysis
+    : null;
+  const [analysis, setAnalysis] = useState(analysisFromNavigation || cachedAnalysis?.analysis || null);
+  const [analysisFetchedAt, setAnalysisFetchedAt] = useState(fetchedAtFromNavigation || cachedAnalysis?.fetchedAt || null);
   const [analysisError, setAnalysisError] = useState('');
-  const [analysisLoading, setAnalysisLoading] = useState(!analysisFromNavigation);
-  const [tree, setTree] = useState(null);
+  const [analysisLoading, setAnalysisLoading] = useState(!analysisFromNavigation && !cachedAnalysis);
+  const [tree, setTree] = useState(cachedArchitecture?.tree || null);
   const [treeError, setTreeError] = useState('');
-  const [treeLoading, setTreeLoading] = useState(true);
+  const [treeLoading, setTreeLoading] = useState(!cachedArchitecture);
   const [retry, setRetry] = useState(0);
   const pageRef = useRef(null);
   const [browserFullscreen, setBrowserFullscreen] = useState(false);
@@ -85,16 +96,27 @@ export default function RepositoryArchitecture() {
       setAnalysisFetchedAt(fetchedAtFromNavigation);
       setAnalysisError('');
       setAnalysisLoading(false);
+    } else if (cachedAnalysis && retry === 0) {
+      setAnalysis(cachedAnalysis.analysis);
+      setAnalysisFetchedAt(cachedAnalysis.fetchedAt);
+      setAnalysisError('');
+      setAnalysisLoading(false);
     } else {
       setAnalysis(null);
       setAnalysisFetchedAt(null);
       setAnalysisError('');
       setAnalysisLoading(true);
-      getRepositoryAnalysis(owner, repo, { skipHistory: true })
+      getRepositoryAnalysis(owner, repo, {
+        skipHistory: true,
+        forceRefresh: retry > 0,
+      })
         .then((result) => {
           if (active) {
             setAnalysis(result);
-            setAnalysisFetchedAt(new Date().toISOString());
+            setAnalysisFetchedAt(
+              getCachedRepositoryAnalysis(owner, repo)?.fetchedAt ||
+              new Date().toISOString(),
+            );
           }
         })
         .catch((error) => {
@@ -105,19 +127,26 @@ export default function RepositoryArchitecture() {
         });
     }
 
-    setTree(null);
-    setTreeError('');
-    setTreeLoading(true);
-    getRepositoryArchitecture(owner, repo)
-      .then((result) => {
-        if (active) setTree(result);
-      })
-      .catch((error) => {
-        if (active) setTreeError(getErrorMessage(error));
-      })
-      .finally(() => {
-        if (active) setTreeLoading(false);
-      });
+    const currentTree = getCachedRepositoryArchitecture(owner, repo);
+    if (currentTree && retry === 0) {
+      setTree(currentTree.tree);
+      setTreeError('');
+      setTreeLoading(false);
+    } else {
+      setTree(null);
+      setTreeError('');
+      setTreeLoading(true);
+      getRepositoryArchitecture(owner, repo, { forceRefresh: retry > 0 })
+        .then((result) => {
+          if (active) setTree(result);
+        })
+        .catch((error) => {
+          if (active) setTreeError(getErrorMessage(error));
+        })
+        .finally(() => {
+          if (active) setTreeLoading(false);
+        });
+    }
 
     return () => {
       active = false;

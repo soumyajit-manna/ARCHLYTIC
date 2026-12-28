@@ -11,9 +11,9 @@ import {
 import Button from '../common/Button.jsx';
 import Card from '../common/Card.jsx';
 import AnalysisMetric from './AnalysisMetric.jsx';
+import CodebaseStatistics from './CodebaseStatistics.jsx';
 import RepositoryInsights from './RepositoryInsights.jsx';
 import RepositoryStructure from './RepositoryStructure.jsx';
-import TechnologyStack from './TechnologyStack.jsx';
 import ArchitectureMap from '../dashboard/visualizations/ArchitectureMap.jsx';
 import CommitActivityChart from '../dashboard/visualizations/CommitActivityChart.jsx';
 import ContributorChart from '../dashboard/visualizations/ContributorChart.jsx';
@@ -22,13 +22,13 @@ import RepositoryHealthChart from '../dashboard/visualizations/RepositoryHealthC
 import RepositorySizeChart from '../dashboard/visualizations/RepositorySizeChart.jsx';
 
 const analysisSections = [
+  { id: 'analysis-codebase-statistics', label: 'Codebase statistics' },
   { id: 'analysis-language-analytics', label: 'Languages' },
   { id: 'analysis-commit-activity', label: 'Commit activity' },
   { id: 'analysis-contributor-insights', label: 'Contributors' },
   { id: 'analysis-repository-health', label: 'Health' },
   { id: 'analysis-repository-size', label: 'Size' },
   { id: 'analysis-repository-structure', label: 'Structure' },
-  { id: 'analysis-technology-stack', label: 'Technology stack' },
   { id: 'analysis-repository-insights', label: 'Insights' },
 ];
 
@@ -161,6 +161,7 @@ export default function RepositoryAnalysisSnapshot({
       </nav>
 
       <div className="analysis-content-grid">
+        <CodebaseStatistics statistics={analysis.codebaseStatistics} />
         <LanguageChart analysis={analysis.languages} />
         <CommitActivityChart analysis={analysis.commits} />
         <ContributorChart analysis={analysis.contributors} />
@@ -172,11 +173,6 @@ export default function RepositoryAnalysisSnapshot({
         />
         <RepositorySizeChart sizeInKilobytes={healthMetrics?.size} />
         <RepositoryStructure analysis={analysis.structure} />
-        <TechnologyStack
-          availability={analysis.availability?.technologyStack}
-          structure={analysis.structure}
-          technologies={analysis.technologyStack}
-        />
         <RepositoryInsights insights={analysis.insights} structure={analysis.structure} />
       </div>
 

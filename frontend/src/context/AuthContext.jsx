@@ -8,6 +8,11 @@ import {
   useState,
 } from 'react';
 import api from '../services/api.js';
+import {
+  loginWithRetry,
+  logoutWithRetry,
+  registerWithRetry,
+} from '../services/authRequests.js';
 import { clearLastRepository } from '../utils/repositoryNavigation.js';
 
 const AuthContext = createContext(null);
@@ -19,6 +24,9 @@ function getRequestMessage(error) {
   }
   if (error.response?.data?.message) {
     return error.response.data.message;
+  }
+  if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
+    return 'The request timed out. ARCHLYTIC may be temporarily slow; please try again.';
   }
 
   return 'Unable to reach ARCHLYTIC. Check your connection and try again.';
@@ -86,7 +94,7 @@ export function AuthProvider({ children }) {
 
   const register = useCallback(async (details) => {
     try {
-      const { data } = await api.post('/auth/register', details);
+      const { data } = await registerWithRetry(api, details);
       setAuth({
         status: 'authenticated',
         user: data.user,
@@ -159,7 +167,7 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (credentials) => {
     try {
-      const { data } = await api.post('/auth/login', credentials);
+      const { data } = await loginWithRetry(api, credentials);
       setAuth({
         status: 'authenticated',
         user: data.user,
@@ -177,7 +185,7 @@ export function AuthProvider({ children }) {
 
   const logout = useCallback(async () => {
     try {
-      await api.post('/auth/logout');
+      await logoutWithRetry(api);
       clearLastRepository(auth.user?.id);
       setAuth({
         status: 'unauthenticated',

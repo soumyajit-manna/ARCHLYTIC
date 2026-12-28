@@ -48,7 +48,11 @@ export default function DashboardLayout() {
         ? 'AI assistant'
         : pathname.endsWith('/dependencies')
           ? 'Dependency analysis'
-          : 'Repository overview';
+          : pathname.endsWith('/health-score')
+            ? 'Repository health'
+            : pathname.endsWith('/technology')
+              ? 'Technology stack'
+              : 'Repository overview';
   }
   if (pathname.startsWith('/dashboard/history/')) {
     title = 'Historical analysis';

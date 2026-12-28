@@ -9,11 +9,13 @@ Google Gemini integration.
 The app is designed for developer-focused repository exploration:
 
 - Repository metadata and evidence-based technical analysis
+- Dedicated technology stack explorer and repository health dashboard
 - Interactive architecture map
 - Recursive dependency extraction and interactive dependency graph
 - Repository comparison
 - Repository-grounded AI assistant
 - Persistent analysis history
+- Five-minute per-repository data cache with request deduplication
 - Saved repositories and account notifications
 - JSON/PDF analysis report export
 - Dark/light themes and responsive desktop dashboard
@@ -118,11 +120,85 @@ It combines:
 - Returned contributor samples
 - Root-level structure and technology evidence
 - Evidence-based health observations
+- Repository health score assessment
 - Repository insights
 
 The app does not infer lifetime activity, quality scores, missing values, or
 security certifications. GitHub samples and returned metadata are clearly
 identified as bounded evidence.
+
+#### Codebase Statistics (estimated LOC)
+
+The repository overview includes an estimated lines-of-code summary computed
+from accessible file contents. It does not use GitHub's language byte totals as
+line counts. The response reports total, code, comment-only, and blank lines;
+language totals; eligible files discovered; analyzed, failed, and skipped
+files; coverage; and whether repository-tree discovery completed. Coverage is
+the percentage of discovered eligible files successfully analyzed. Failed or
+skipped files are never treated as zero-line files.
+
+The inclusion policy covers JavaScript (`.js`, `.jsx`, `.mjs`, `.cjs`),
+TypeScript (`.ts`, `.tsx`), Python (`.py`), Java (`.java`), HTML (`.html`,
+`.htm`), CSS (`.css`, `.scss`, `.sass`), JSON (`.json`), Markdown (`.md`), PHP
+(`.php`), Go (`.go`), Rust (`.rs`), C/C++ (`.c`, `.cc`, `.cpp`, `.cxx`, `.h`,
+`.hh`, `.hpp`, `.hxx`), Ruby (`.rb`), Kotlin (`.kt`, `.kts`), and Swift
+(`.swift`). Counts are physical lines; blank lines and comment-only lines are
+reported separately, and inline comments remain part of code lines. Comment
+classification is heuristic and may not recognize every language-specific
+construct.
+
+Dependency/vendor and generated output is excluded, including `.git`,
+`node_modules`, `bower_components`, `vendor`, `dist`, `build`, `coverage`,
+`target`, `out`, `.next`, `.nuxt`, `.turbo`, `.venv`, `venv`, `pods`,
+`generated`, and `__generated__` directories. Dependency lockfiles (such as
+`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `Cargo.lock`, and
+`Gemfile.lock`), generated/minified files, binary content, and invalid UTF-8
+are also excluded or skipped.
+
+Collection is bounded to 200 files, 1 MiB per file, 20 MiB total, six
+concurrent file requests, and 20 seconds. GitHub tree truncation, inaccessible
+files, the existing 10,000-entry tree cap, and collection limits make the
+estimate partial; the UI calls out these limitations rather than presenting
+the result as a complete repository-wide count. Historical analyses created
+before this feature may not contain LOC statistics; run a fresh analysis to
+collect them.
+
+### Technology Stack
+
+The technology stack is available as a dedicated repository page and sidebar
+item:
+
+`/dashboard/repositories/:owner/:repo/technology`
+
+It presents detected technologies in an expandable category tree with evidence,
+version and confidence details, and application-level breakdowns for
+multi-application repositories. Technology evidence is separate from GitHub's
+language byte statistics.
+
+### Repository health assessment
+
+The health dashboard is a standalone repository page and direct sidebar item:
+
+`/dashboard/repositories/:owner/:repo/health-score`
+
+The authenticated endpoint is `GET /api/analysis/:owner/:repo/health-score`.
+The assessment uses evidence from the repository analysis pipeline and scores
+five categories: Documentation (20%), Dependencies (20%), Security (25%),
+Maintenance (15%), and Code Quality (20%). The dashboard shows category and
+overall scores, coverage, confidence, evidence-backed findings, severity
+filters, unavailable checks, and recommendations derived from findings.
+
+Unavailable checks are not treated as zero or as passing. A category with less
+than 50% evidence coverage is labelled **Insufficient evidence**; an overall
+score with low coverage must not be read as a complete assessment.
+
+### Repository data caching
+
+Repository analysis, architecture tree, dependencies, and health-score data
+are cached in browser memory for up to five minutes. Concurrent requests for
+the same repository data are deduplicated. Explicit refreshes can bypass the
+cache and invalidate related data. The cache is cleared when the page is
+reloaded.
 
 ### Architecture map
 
@@ -260,6 +336,11 @@ notification center persists account-scoped:
 
 Notifications are paginated and retained for 30 days using MongoDB TTL.
 
+Login, registration, and logout retry once after selected transient transport
+failures. Registration and logout requests use idempotency keys so a retry
+does not create duplicate accounts or logout notifications. HTTP response
+errors are not retried.
+
 ### Report export
 
 The live repository overview and historical details pages provide:
@@ -300,6 +381,7 @@ Authentication and account routes require cookies/session where noted.
 | --- | --- | --- |
 | `GET` | `/api/health` | API health check |
 | `GET` | `/api/analysis/:owner/:repo` | Complete repository analysis |
+| `GET` | `/api/analysis/:owner/:repo/health-score` | Evidence-based repository health assessment |
 | `GET` | `/api/analysis/:owner/:repo/tree` | Architecture tree |
 | `GET` | `/api/dependencies/:owner/:repo` | Dependency extraction and registry status |
 | `POST` | `/api/comparison` | Repository comparison |
@@ -352,6 +434,7 @@ Backend tests cover:
 
 - Authentication and session behavior
 - Repository analysis
+- Health-score calculation, evidence coverage, findings, and API protection
 - Dependency parsers and recursive discovery
 - npm/Yarn/pnpm lockfiles
 - Registry verification and semver classification
@@ -364,6 +447,8 @@ Backend tests cover:
 Frontend tests cover:
 
 - Dependency filtering, graph nodes/edges, and graph cap
+- Repository health dashboard and data-cache behavior
+- Technology stack tree and repository navigation
 - Analysis history query/page states
 - Report JSON/PDF generation
 - Architecture, navigation, and repository context
@@ -412,6 +497,10 @@ Same-site custom domains are recommended where possible.
 - AI provider quota and valid Gemini credentials are required for real AI output.
 - Authentication, AI, and notification limits are process-local unless an edge
   or shared limiter is configured.
+- Health assessments do not currently verify dependency advisories, package
+  freshness, manifest-lockfile consistency, release activity, or secret values.
+  Sensitive-looking filenames are filename-only signals; the assessment is not
+  a comprehensive security scan.
 - Phone-sized CSS viewports are intentionally gated to Desktop mode because
   the dashboard and graph workspace require desktop-width interaction.
 

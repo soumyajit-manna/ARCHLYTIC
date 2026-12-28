@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   Bookmark,
   BookmarkCheck,
+  Boxes,
   CircleAlert,
   X,
   Network,
@@ -21,8 +22,10 @@ import RepositoryAnalysisSnapshot from '../components/analysis/RepositoryAnalysi
 import AnalysisReportExport from '../components/analysis/AnalysisReportExport.jsx';
 import {
   createAnalysisRequestId,
+  getCachedRepositoryAnalysis,
   getRepositoryAnalysis,
 } from '../services/analysis.js';
+import { isRepositoryDataFresh } from '../services/repositoryDataCache.js';
 import {
   getSavedRepositoryStatus,
   removeSavedRepository,
@@ -63,11 +66,15 @@ export default function RepositoryOverview() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { addNotification } = useDashboardNotifications();
-  const analysisFromNavigation = location.state?.analysis || null;
+  const cachedAnalysis = getCachedRepositoryAnalysis(owner, repo);
   const fetchedAtFromNavigation = location.state?.analysisFetchedAt || null;
-  const [analysis, setAnalysis] = useState(analysisFromNavigation);
-  const [analysisFetchedAt, setAnalysisFetchedAt] = useState(fetchedAtFromNavigation);
-  const [loading, setLoading] = useState(!analysisFromNavigation);
+  const analysisFromNavigation = location.state?.analysis &&
+    isRepositoryDataFresh(fetchedAtFromNavigation)
+    ? location.state.analysis
+    : null;
+  const [analysis, setAnalysis] = useState(analysisFromNavigation || cachedAnalysis?.analysis || null);
+  const [analysisFetchedAt, setAnalysisFetchedAt] = useState(fetchedAtFromNavigation || cachedAnalysis?.fetchedAt || null);
+  const [loading, setLoading] = useState(!analysisFromNavigation && !cachedAnalysis);
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState('');
@@ -138,16 +145,34 @@ export default function RepositoryOverview() {
       };
     }
 
+    const cached = getCachedRepositoryAnalysis(owner, repo);
+    if (cached && retry === 0) {
+      setAnalysis(cached.analysis);
+      setAnalysisFetchedAt(cached.fetchedAt);
+      setError('');
+      setLoading(false);
+      return () => {
+        active = false;
+        requestId.current += 1;
+      };
+    }
+
     setLoading(true);
     setError('');
     setAnalysis(null);
     setAnalysisFetchedAt(null);
 
-    getRepositoryAnalysis(owner, repo, { requestId: getAnalysisRequestId() })
+    getRepositoryAnalysis(owner, repo, {
+      requestId: getAnalysisRequestId(),
+      forceRefresh: retry > 0,
+    })
       .then((result) => {
         if (active && currentRequestId === requestId.current) {
           setAnalysis(result);
-          setAnalysisFetchedAt(new Date().toISOString());
+          setAnalysisFetchedAt(
+            getCachedRepositoryAnalysis(owner, repo)?.fetchedAt ||
+            new Date().toISOString(),
+          );
         }
       })
       .catch((requestError) => {
@@ -214,9 +239,11 @@ export default function RepositoryOverview() {
     try {
       const result = await getRepositoryAnalysis(owner, repo, {
         requestId: createAnalysisRequestId(),
+        forceRefresh: true,
       });
       if (currentRequestId === requestId.current) {
-        const fetchedAt = new Date().toISOString();
+        const fetchedAt = getCachedRepositoryAnalysis(owner, repo)?.fetchedAt ||
+          new Date().toISOString();
         setAnalysis(result);
         setAnalysisFetchedAt(fetchedAt);
         navigate(`${location.pathname}${location.search}${location.hash}`, {
@@ -248,6 +275,9 @@ export default function RepositoryOverview() {
     : '/dashboard';
   const assistantPath = owner && repo
     ? `/dashboard/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/ai-assistant`
+    : '/dashboard';
+  const technologyPath = owner && repo
+    ? `/dashboard/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/technology`
     : '/dashboard';
 
   return (
@@ -288,6 +318,13 @@ export default function RepositoryOverview() {
                   ? 'Remove saved'
                   : 'Save repository'}
             </Button>
+            <Link
+              className="button button--secondary button--small"
+              state={{ analysis, analysisFetchedAt }}
+              to={technologyPath}
+            >
+              <Boxes size={15} aria-hidden="true" /> Technology stack
+            </Link>
             <Link
               className="button button--secondary button--small"
               state={{ analysis, analysisFetchedAt }}

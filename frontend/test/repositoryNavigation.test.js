@@ -33,11 +33,14 @@ function withSessionStorage(callback, initialValues = []) {
   }
 }
 
-test('repository context survives overview, architecture, and assistant routes', () => {
+test('repository context survives overview, analysis feature, and assistant routes', () => {
   for (const pathname of [
     '/dashboard/repositories/octocat/Hello-World',
     '/dashboard/repositories/octocat/Hello-World/architecture',
+    '/dashboard/repositories/octocat/Hello-World/technology',
+    '/dashboard/repositories/octocat/Hello-World/dependencies',
     '/dashboard/repositories/octocat/Hello-World/ai-assistant',
+    '/dashboard/repositories/octocat/Hello-World/health-score',
   ]) {
     assert.deepEqual(
       getRepositoryContextFromPathname(pathname),

@@ -4,6 +4,7 @@ import {
   analyzeRepositoryCommits,
   analyzeRepositoryContributors,
   analyzeRepositoryHealth,
+  analyzeRepositoryHealthScore,
   analyzeRepositoryLanguages,
   analyzeRepositoryStructure,
 } from '../services/analysis/repositoryAnalysisService.js';
@@ -157,6 +158,11 @@ export async function completeAnalysis(req, res) {
 
 export async function healthAnalysis(req, res) {
   const data = await analyzeRepositoryHealth(req.params.owner, req.params.repo);
+  res.status(200).json({ success: true, data });
+}
+
+export async function healthScoreAnalysis(req, res) {
+  const data = await analyzeRepositoryHealthScore(req.params.owner, req.params.repo);
   res.status(200).json({ success: true, data });
 }
 

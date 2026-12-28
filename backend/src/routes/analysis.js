@@ -4,6 +4,7 @@ import {
   completeAnalysis,
   contributorAnalysis,
   healthAnalysis,
+  healthScoreAnalysis,
   languageAnalysis,
   repositoryTree,
   structureAnalysis,
@@ -15,6 +16,7 @@ const router = Router();
 
 router.use(requireAuth);
 
+router.get('/:owner/:repo/health-score', ...validateRepositoryParams, healthScoreAnalysis);
 router.get('/:owner/:repo/health', ...validateRepositoryParams, healthAnalysis);
 router.get('/:owner/:repo/languages', ...validateRepositoryParams, languageAnalysis);
 router.get('/:owner/:repo/commits', ...validateRepositoryParams, commitAnalysis);

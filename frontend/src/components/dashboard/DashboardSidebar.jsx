@@ -1,4 +1,6 @@
 import {
+  Boxes,
+  HeartPulse,
   Network,
   PackageSearch,
   PanelLeftClose,
@@ -40,6 +42,8 @@ export default function DashboardSidebar({ collapsed, currentRepository, onToggl
   const architecturePath = repositoryPath ? `${repositoryPath}/architecture` : null;
   const dependenciesPath = repositoryPath ? `${repositoryPath}/dependencies` : null;
   const assistantPath = repositoryPath ? `${repositoryPath}/ai-assistant` : null;
+  const technologyPath = repositoryPath ? `${repositoryPath}/technology` : null;
+  const healthScorePath = repositoryPath ? `${repositoryPath}/health-score` : null;
   const repositoryLabel = owner && repo ? `${owner}/${repo}` : '';
   const navigationItems = dashboardNavigation.map((item) => (
     item.label === 'Repositories' && repositoryPath
@@ -74,58 +78,84 @@ export default function DashboardSidebar({ collapsed, currentRepository, onToggl
         )}
       </div>
 
-      <div className="sidebar-group">
-        {!collapsed && <p className="sidebar-group__label">Workspace</p>}
-        <NavigationItems items={navigationItems} collapsed={collapsed} />
-        {architecturePath && (
-          <NavLink
-            aria-label={`Architecture map: ${repositoryLabel}`}
-            className={({ isActive }) => `sidebar-link${isActive ? ' sidebar-link--active' : ''}`}
-            end
-            title={collapsed ? `Architecture map: ${repositoryLabel}` : undefined}
-            to={architecturePath}
-          >
-            <Network size={18} aria-hidden="true" />
-            <span>Architecture map</span>
-          </NavLink>
-        )}
-        {dependenciesPath && (
-          <NavLink
-            aria-label={`Dependency analysis: ${repositoryLabel}`}
-            className={({ isActive }) => `sidebar-link${isActive ? ' sidebar-link--active' : ''}`}
-            end
-            title={collapsed ? `Dependency analysis: ${repositoryLabel}` : undefined}
-            to={dependenciesPath}
-          >
-            <PackageSearch size={18} aria-hidden="true" />
-            <span>Dependencies</span>
-          </NavLink>
-        )}
-        {assistantPath && (
-          <NavLink
-            aria-label={`AI assistant: ${repositoryLabel}`}
-            className={({ isActive }) => `sidebar-link${isActive ? ' sidebar-link--active' : ''}`}
-            end
-            title={collapsed ? `AI assistant: ${repositoryLabel}` : undefined}
-            to={assistantPath}
-          >
-            <Sparkles size={18} aria-hidden="true" />
-            <span>AI assistant</span>
-          </NavLink>
-        )}
-      </div>
-      <div className="sidebar-group sidebar-group--bottom">
-        {!collapsed && <p className="sidebar-group__label">Preferences</p>}
-        <NavigationItems items={dashboardSecondaryNavigation} collapsed={collapsed} />
-      </div>
-
-      {!collapsed && (
-        <div className="sidebar-note">
-          <span className="sidebar-note__spark">✳</span>
-          <strong>Explore the repository.</strong>
-          <p>Open the architecture map to browse files and evidence.</p>
+      <div className="sidebar-scroll">
+        <div className="sidebar-group">
+          {!collapsed && <p className="sidebar-group__label">Workspace</p>}
+          <NavigationItems items={navigationItems} collapsed={collapsed} />
+          {technologyPath && (
+            <NavLink
+              aria-label={`Technology stack: ${repositoryLabel}`}
+              className={({ isActive }) => `sidebar-link${isActive ? ' sidebar-link--active' : ''}`}
+              end
+              title={collapsed ? `Technology stack: ${repositoryLabel}` : undefined}
+              to={technologyPath}
+            >
+              <Boxes size={18} aria-hidden="true" />
+              <span>Technology stack</span>
+            </NavLink>
+          )}
+          {healthScorePath && (
+            <NavLink
+              aria-label={`Repository health: ${repositoryLabel}`}
+              className={({ isActive }) => `sidebar-link${isActive ? ' sidebar-link--active' : ''}`}
+              end
+              title={collapsed ? `Repository health: ${repositoryLabel}` : undefined}
+              to={healthScorePath}
+            >
+              <HeartPulse size={18} aria-hidden="true" />
+              <span>Repository health</span>
+            </NavLink>
+          )}
+          {architecturePath && (
+            <NavLink
+              aria-label={`Architecture map: ${repositoryLabel}`}
+              className={({ isActive }) => `sidebar-link${isActive ? ' sidebar-link--active' : ''}`}
+              end
+              title={collapsed ? `Architecture map: ${repositoryLabel}` : undefined}
+              to={architecturePath}
+            >
+              <Network size={18} aria-hidden="true" />
+              <span>Architecture map</span>
+            </NavLink>
+          )}
+          {dependenciesPath && (
+            <NavLink
+              aria-label={`Dependency analysis: ${repositoryLabel}`}
+              className={({ isActive }) => `sidebar-link${isActive ? ' sidebar-link--active' : ''}`}
+              end
+              title={collapsed ? `Dependency analysis: ${repositoryLabel}` : undefined}
+              to={dependenciesPath}
+            >
+              <PackageSearch size={18} aria-hidden="true" />
+              <span>Dependencies</span>
+            </NavLink>
+          )}
+          {assistantPath && (
+            <NavLink
+              aria-label={`AI assistant: ${repositoryLabel}`}
+              className={({ isActive }) => `sidebar-link${isActive ? ' sidebar-link--active' : ''}`}
+              end
+              title={collapsed ? `AI assistant: ${repositoryLabel}` : undefined}
+              to={assistantPath}
+            >
+              <Sparkles size={18} aria-hidden="true" />
+              <span>AI assistant</span>
+            </NavLink>
+          )}
         </div>
-      )}
+        <div className="sidebar-group sidebar-group--bottom">
+          {!collapsed && <p className="sidebar-group__label">Preferences</p>}
+          <NavigationItems items={dashboardSecondaryNavigation} collapsed={collapsed} />
+        </div>
+
+        {!collapsed && (
+          <div className="sidebar-note">
+            <span className="sidebar-note__spark">✳</span>
+            <strong>Explore the repository.</strong>
+            <p>Open the architecture map to browse files and evidence.</p>
+          </div>
+        )}
+      </div>
       <div className="sidebar-footer">
         <UserAvatar className="sidebar-avatar" user={user} />
         {!collapsed && (

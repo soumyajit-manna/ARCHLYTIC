@@ -7,10 +7,14 @@ import {
   setAuthCookie,
 } from '../utils/auth.js';
 import { createAccountSettingsService } from '../services/accountSettingsService.js';
+import { createAccountRegistrationService } from '../services/accountRegistrationService.js';
+import { createLogoutNotificationService } from '../services/logoutNotificationService.js';
 import { clearAiRequestState } from '../middleware/aiRateLimit.js';
 import Notification from '../models/Notification.js';
 
 const accountSettingsService = createAccountSettingsService();
+const createAccount = createAccountRegistrationService(User);
+const createLogoutNotification = createLogoutNotificationService(Notification);
 
 function ensureDatabaseConnection() {
   if (mongoose.connection.readyState !== 1) {
@@ -33,13 +37,10 @@ export async function register(req, res) {
   getJwtSecret();
   ensureDatabaseConnection();
 
-  const { name, email, password } = req.body;
-  await User.init();
-  if (await User.exists({ email })) {
-    throw new HttpError(409, 'An account with this email already exists.');
-  }
-
-  const user = await User.create({ name, email, password });
+  const user = await createAccount({
+    ...req.body,
+    requestId: req.get('Idempotency-Key'),
+  });
   setAuthCookie(res, user.id, user.sessionVersion);
 
   res.status(201).json({
@@ -70,11 +71,9 @@ export async function login(req, res) {
 
 export async function logout(req, res) {
   if (req.user && mongoose.isValidObjectId(req.user._id)) {
-    await Notification.create({
+    await createLogoutNotification({
       userId: req.user._id,
-      type: 'session',
-      title: 'Session ended',
-      message: 'You signed out of your RepoLens account.',
+      requestId: req.get('Idempotency-Key'),
     });
   }
   clearAuthCookie(res);
